@@ -81,7 +81,21 @@ export async function registerFrontSharing(
       token: z.string().regex(/^[a-f0-9]{64,200}$/),
       environment: z.enum(['sandbox', 'production']),
     }).strict();
-    if (schema && !schema.safeParse(request.body).success) throw app.httpErrors.badRequest('Sharing request is invalid.');
+    if (schema) {
+      const result = schema.safeParse(request.body);
+      if (!result.success) {
+        // Schema paths and codes only: Zod messages/inputs can contain private data.
+        const fields = new Set(['eventId', 'changedAt', 'members', 'name', 'id',
+          'role', 'description', 'colorValue', 'groups', 'imageDataUri', 'notify',
+          'label', 'paused', 'code', 'token', 'environment']);
+        request.log.warn({ validationIssues: result.error.issues.slice(0, 20).map(issue => ({
+          code: issue.code,
+          path: issue.path.map(part => typeof part === 'number' ? part
+            : fields.has(String(part)) ? String(part) : '[field]'),
+        })) }, 'Sharing request validation failed.');
+        throw app.httpErrors.badRequest('Sharing request is invalid.');
+      }
+    }
   });
   const owner = async (request: FastifyRequest) => {
     const device = await requireAuthenticatedDevice(app, auth, request);
